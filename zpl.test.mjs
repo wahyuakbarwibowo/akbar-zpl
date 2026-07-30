@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { toZpl, MM } from './zpl.js';
+import { toZpl, fromZpl, MM } from './zpl.js';
 
 assert.equal(MM(25.4, 203), 203);
 assert.equal(MM(25.4, 300), 300);
@@ -27,5 +27,26 @@ assert.equal(zpl.split('\n').filter((l) => l.startsWith('^FO')).length, 4);
 assert.match(zpl, /\^BC/);
 assert.match(zpl, /\^BQ/);
 assert.match(zpl, /\^GB400,200,3\^FS/);
+
+// import (fromZpl): position, size, rotation and text should round-trip
+// for the commands our own generator emits.
+const original = {
+  w: 50, h: 25,
+  elements: [
+    { id: 1, type: 'text', x: 3, y: 3, w: 40, h: 5, fontSize: 4, rotation: 0, text: 'ACME Corp' },
+    { id: 2, type: 'box', x: 0, y: 0, w: 50, h: 25, stroke: 0.3, rotation: 0 },
+    { id: 3, type: 'qr', symbology: 'qrcode', x: 3, y: 2, w: 20, h: 20, rotation: 0, text: 'hello' },
+  ],
+};
+const roundtrip = fromZpl(toZpl(original, { dpi: 203 }), { dpi: 203 });
+assert.equal(roundtrip.w, 50);
+assert.equal(roundtrip.h, 25);
+assert.equal(roundtrip.elements[0].text, 'ACME Corp');
+assert.equal(roundtrip.elements[0].x, 3);
+assert.equal(roundtrip.elements[1].type, 'box');
+assert.ok(Math.abs(roundtrip.elements[1].w - 50) < 1);
+assert.equal(roundtrip.elements[2].symbology, 'qrcode');
+assert.equal(roundtrip.elements[2].text, 'hello');
+assert.ok(Math.abs(roundtrip.elements[2].w - 20) < 3);
 
 console.log('ok\n---\n' + zpl);

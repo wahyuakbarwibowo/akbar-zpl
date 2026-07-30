@@ -79,7 +79,7 @@
   <h2>Template</h2>
   <div class="row"><button id="save">Simpan file</button><button id="load">Buka file</button></div>
   <div class="row"><button id="reset">Kosongkan</button></div>
-  <input id="file" type="file" accept=".json" hidden>
+  <input id="file" type="file" accept=".json,.zpl,.txt" hidden>
 </aside>
 
 <main>
@@ -110,7 +110,7 @@
 </aside>
 
 <script type="module">
-import { toZpl } from './zpl.js';
+import { toZpl, fromZpl } from './zpl.js';
 
 const $ = (s) => document.querySelector(s);
 const labelEl = $('#label');
@@ -334,9 +334,11 @@ $('#load').onclick = () => $('#file').click();
 $('#file').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  const text = await f.text();
+  const isZpl = /^﻿?\^XA/.test(text.trim());
   let parsed;
-  try { parsed = JSON.parse(await f.text()); }
-  catch { alert('File ini bukan template JSON yang valid (mungkin file .zpl?). Pilih file .json hasil "Simpan file".'); }
+  try { parsed = isZpl ? fromZpl(text, { dpi: +$('#dpi').value }) : JSON.parse(text); }
+  catch { alert('File tidak bisa dibaca sebagai template JSON maupun ZPL.'); }
   finally { e.target.value = ''; }
   if (!parsed) return;
   label = parsed; selId = null; save();

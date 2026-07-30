@@ -45,6 +45,58 @@ export function elementToZpl(el, opt) {
   return `${at}${build(el, { h, mod, mag, rot })}^FH\\^FD${data}^FS`;
 }
 
+const ROT_BACK = { N: 0, R: 90, I: 180, B: 270 };
+const MM_BACK = (dots, dpi) => +((dots / dpi) * 25.4).toFixed(1);
+
+const unfd = (s) =>
+  String(s ?? '').replace(/\\([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+
+// ponytail: parses only the commands elementToZpl emits (^FO/^GB/^A0/^BY+^BC|^B3|^BE/^BQ/^BX),
+// not the full ZPL grammar — ZPL from other tools may carry commands this misses.
+export function fromZpl(text, opt = {}) {
+  const dpi = opt.dpi || 203;
+  const pw = +(/\^PW(\d+)/.exec(text)?.[1] || MM(50, dpi));
+  const ll = +(/\^LL(\d+)/.exec(text)?.[1] || MM(25, dpi));
+  const label = { w: MM_BACK(pw, dpi), h: MM_BACK(ll, dpi), elements: [] };
+
+  const blocks = text.split('^FO').slice(1);
+  let id = 1;
+  for (const block of blocks) {
+    const [xy, ...rest] = block.split('^');
+    const body = '^' + rest.join('^');
+    const [xs, ys] = xy.split(',');
+    const x = MM_BACK(+xs, dpi);
+    const y = MM_BACK(+ys, dpi);
+    const fd = /\^FD(.*?)\^FS/.exec(body)?.[1];
+
+    let m;
+    if ((m = /\^GB(\d+),(\d+),(\d+)/.exec(body))) {
+      label.elements.push({ id: id++, type: 'box', x, y,
+        w: MM_BACK(+m[1], dpi), h: MM_BACK(+m[2], dpi), stroke: MM_BACK(+m[3], dpi), rotation: 0 });
+    } else if ((m = /\^A0(\w),(\d+),(\d+)/.exec(body))) {
+      label.elements.push({ id: id++, type: 'text', x, y,
+        w: MM_BACK(+m[3] || 200, dpi) || 40, h: MM_BACK(+m[2], dpi),
+        fontSize: MM_BACK(+m[2], dpi), rotation: ROT_BACK[m[1]] ?? 0, text: unfd(fd) });
+    } else if ((m = /\^BY(\d+)\^(BC|B3|BE)(\w),(?:N,)?(\d+)/.exec(body))) {
+      const symbology = { BC: 'code128', B3: 'code39', BE: 'ean13' }[m[2]];
+      const h = MM_BACK(+m[4], dpi);
+      label.elements.push({ id: id++, type: 'barcode', symbology, x, y,
+        w: MM_BACK(+m[1] * 60, dpi), h, moduleWidth: MM_BACK(+m[1], dpi),
+        rotation: ROT_BACK[m[3]] ?? 0, text: unfd(fd), hri: false });
+    } else if ((m = /\^BQ(\w),2,(\d+)/.exec(body))) {
+      const side = MM_BACK(+m[2] * 25, dpi);
+      label.elements.push({ id: id++, type: 'qr', symbology: 'qrcode', x, y,
+        w: side, h: side, rotation: ROT_BACK[m[1]] ?? 0,
+        text: unfd(fd || '').replace(/^LA,/, '') });
+    } else if ((m = /\^BX(\w),(\d+),/.exec(body))) {
+      const side = MM_BACK(+m[2] * 20, dpi);
+      label.elements.push({ id: id++, type: 'qr', symbology: 'datamatrix', x, y,
+        w: side, h: side, rotation: ROT_BACK[m[1]] ?? 0, text: unfd(fd) });
+    }
+  }
+  return label;
+}
+
 export function toZpl(label, opt = {}) {
   const o = { dpi: 203, fontScale: 1, copies: 1, darkness: null, ...opt };
   const head = [
