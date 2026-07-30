@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bartender Web — Label Designer</title>
+<script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js"></script>
+<style>
+  :root { --bg:#1e2126; --panel:#282c34; --line:#3a3f4b; --fg:#dde1e6; --accent:#5aa9e6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--fg);
+         display:grid; grid-template-columns:210px 1fr 260px; height:100vh; }
+  aside { background:var(--panel); border-right:1px solid var(--line); padding:12px; overflow:auto; }
+  aside:last-of-type { border-right:0; border-left:1px solid var(--line); }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#8b929e;
+       margin:16px 0 6px; }
+  h2:first-child { margin-top:0; }
+  button { font:inherit; background:#343945; color:var(--fg); border:1px solid var(--line);
+           border-radius:5px; padding:6px 9px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#12232f; border-color:var(--accent); font-weight:600; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+  .row > button { flex:1 1 auto; }
+  label { display:block; margin:7px 0 2px; color:#9aa2ae; font-size:11px; }
+  input, select, textarea { width:100%; font:inherit; background:#1b1e23; color:var(--fg);
+    border:1px solid var(--line); border-radius:4px; padding:5px 6px; }
+  textarea { resize:vertical; font-family:ui-monospace,monospace; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+
+  main { overflow:auto; padding:32px; display:grid; place-items:start center; }
+  #stage { transform-origin:top center; }
+  #label { position:relative; background:#fff; color:#000; box-shadow:0 6px 28px #0008;
+           overflow:hidden; }
+  .el { position:absolute; cursor:move; outline:1px dashed transparent; user-select:none;
+        transform-origin:top left; }
+  .el:hover { outline-color:#aaa; }
+  .el.sel { outline:1px solid var(--accent); }
+  .el.text { white-space:pre; line-height:1; }
+  .el canvas { width:100%; height:100%; display:block; }
+  .handle { position:absolute; right:-4px; bottom:-4px; width:9px; height:9px;
+            background:var(--accent); cursor:nwse-resize; }
+  .el:not(.sel) .handle { display:none; }
+  #zpl { height:180px; font-size:11px; }
+  #probe { position:absolute; width:100mm; visibility:hidden; }
+
+  @media print {
+    body { display:block; background:#fff; }
+    aside, #toolbar { display:none; }
+    main { padding:0; overflow:visible; }
+    #stage { transform:none !important; }
+    #label { box-shadow:none; }
+    .el { outline:0 !important; }
+    .handle { display:none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="probe"></div>
+
+<aside>
+  <h2>Tambah objek</h2>
+  <div class="row">
+    <button data-add="text">Teks</button>
+    <button data-add="box">Kotak</button>
+  </div>
+  <div class="row">
+    <button data-add="barcode">Barcode</button>
+    <button data-add="qr">QR</button>
+  </div>
+
+  <h2>Label</h2>
+  <div class="grid2">
+    <div><label>Lebar (mm)</label><input id="lw" type="number" step="0.5"></div>
+    <div><label>Tinggi (mm)</label><input id="lh" type="number" step="0.5"></div>
+  </div>
+  <label>Zoom</label>
+  <input id="zoom" type="range" min="1" max="6" step="0.25" value="3">
+
+  <h2>Template</h2>
+  <div class="row"><button id="save">Simpan file</button><button id="load">Buka file</button></div>
+  <div class="row"><button id="reset">Kosongkan</button></div>
+  <input id="file" type="file" accept=".json" hidden>
+</aside>
+
+<main>
+  <div id="toolbar"></div>
+  <div id="stage"><div id="label"></div></div>
+</main>
+
+<aside>
+  <h2>Properti</h2>
+  <div id="props">Pilih sebuah objek.</div>
+
+  <h2>Cetak</h2>
+  <div class="grid2">
+    <div><label>DPI printer</label>
+      <select id="dpi"><option>203</option><option>300</option><option>600</option></select></div>
+    <div><label>Jumlah</label><input id="copies" type="number" min="1" value="1"></div>
+  </div>
+  <div class="grid2">
+    <div><label>Darkness (0–30)</label><input id="dark" type="number" min="0" max="30" placeholder="—"></div>
+    <div><label>Kalibrasi teks</label><input id="fscale" type="number" step="0.05" value="1"></div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="primary" id="genzpl">Buat ZPL</button>
+    <button id="dlzpl">Unduh .zpl</button>
+  </div>
+  <div class="row"><button id="print">Cetak / PDF (browser)</button></div>
+  <textarea id="zpl" spellcheck="false" placeholder="Hasil ZPL muncul di sini"></textarea>
+</aside>
+
+<script type="module">
+import { toZpl } from './zpl.js';
+
+const $ = (s) => document.querySelector(s);
+const labelEl = $('#label');
+const KEY = 'bartender-web';
+
+const DEFAULT = () => ({
+  w: 50, h: 25,
+  elements: [
+    { id: 1, type: 'text', x: 3, y: 3, w: 40, h: 5, fontSize: 4, rotation: 0, text: 'ACME Corp' },
+    { id: 2, type: 'barcode', symbology: 'code128', x: 3, y: 10, w: 44, h: 11,
+      moduleWidth: 0.25, rotation: 0, text: '1234567890', hri: true },
+  ],
+});
+
+let label = JSON.parse(localStorage.getItem(KEY) || 'null') || DEFAULT();
+let selId = null;
+let nextId = () => Math.max(0, ...label.elements.map((e) => e.id)) + 1;
+const sel = () => label.elements.find((e) => e.id === selId);
+const pxPerMm = () => $('#probe').offsetWidth / 100;
+const zoom = () => +$('#zoom').value;
+
+const NEW = {
+  text: { type: 'text', w: 30, h: 5, fontSize: 4, text: 'Teks baru' },
+  box: { type: 'box', w: 20, h: 10, stroke: 0.3 },
+  barcode: { type: 'barcode', w: 40, h: 11, symbology: 'code128', moduleWidth: 0.25,
+             text: '1234567890', hri: true },
+  qr: { type: 'qr', w: 15, h: 15, symbology: 'qrcode', text: 'https://example.com' },
+};
+
+const SYMBOLOGY = {
+  barcode: [['code128', 'Code 128'], ['code39', 'Code 39'], ['ean13', 'EAN-13']],
+  qr: [['qrcode', 'QR Code'], ['datamatrix', 'Data Matrix']],
+};
+
+function save() { localStorage.setItem(KEY, JSON.stringify(label)); }
+
+// ---------- render ----------
+// render() = kanvas + panel properti. renderCanvas() saja saat mengedit properti,
+// supaya input yang sedang diketik tidak kehilangan fokus.
+function render() { renderCanvas(); renderProps(); }
+
+function renderCanvas() {
+  $('#stage').style.transform = `scale(${zoom()})`;
+  labelEl.style.width = label.w + 'mm';
+  labelEl.style.height = label.h + 'mm';
+  labelEl.textContent = '';
+
+  for (const el of label.elements) {
+    const d = document.createElement('div');
+    d.className = 'el ' + el.type + (el.id === selId ? ' sel' : '');
+    d.dataset.id = el.id;
+    Object.assign(d.style, {
+      left: el.x + 'mm', top: el.y + 'mm', width: el.w + 'mm', height: el.h + 'mm',
+      transform: el.rotation ? `rotate(${el.rotation}deg)` : '',
+    });
+
+    if (el.type === 'text') {
+      d.style.font = `${el.fontSize}mm/1 Arial,Helvetica,sans-serif`;
+      if (el.bold) d.style.fontWeight = '700';
+      d.textContent = el.text;
+      d.style.height = 'auto';
+    } else if (el.type === 'box') {
+      d.style.border = `${el.stroke}mm solid #000`;
+    } else {
+      const c = document.createElement('canvas');
+      d.append(c);
+      drawBarcode(c, el);
+    }
+
+    const h = document.createElement('div');
+    h.className = 'handle';
+    d.append(h);
+    labelEl.append(d);
+  }
+}
+
+function drawBarcode(canvas, el) {
+  try {
+    // ponytail: 2D symbols size themselves from the data; `height` is a linear-only
+    // option and bwip-js rejects the key even when undefined.
+    const opts = { bcid: el.symbology, text: String(el.text || ''), scale: 3,
+                   paddingwidth: 0, paddingheight: 0 };
+    if (el.type === 'barcode') {
+      opts.height = Math.max(2, el.h - (el.hri ? 3 : 0));
+      opts.includetext = !!el.hri;
+      opts.textxalign = 'center';
+    }
+    bwipjs.toCanvas(canvas, opts);
+  } catch (e) {
+    // ponytail: invalid data for a symbology (e.g. letters in EAN-13) just shows
+    // an empty box; the message is enough feedback without a validation layer.
+    const g = canvas.getContext('2d');
+    canvas.width = 200; canvas.height = 60;
+    g.fillStyle = '#c33'; g.font = '14px sans-serif';
+    g.fillText(String(e.message || e).slice(0, 40), 2, 20);
+  }
+}
+
+// ---------- properties ----------
+const F = (lbl, key, attrs = 'type=number step=0.5') =>
+  `<label>${lbl}</label><input data-k="${key}" ${attrs}>`;
+
+function renderProps() {
+  const el = sel();
+  const box = $('#props');
+  if (!el) { box.textContent = 'Pilih sebuah objek.'; return; }
+
+  let html = `<div class="grid2">
+      <div>${F('X (mm)', 'x')}</div><div>${F('Y (mm)', 'y')}</div>
+      <div>${F('Lebar', 'w')}</div><div>${F('Tinggi', 'h')}</div>
+    </div>
+    <label>Rotasi</label>
+    <select data-k="rotation">${[0, 90, 180, 270].map((r) => `<option value="${r}">${r}°</option>`).join('')}</select>`;
+
+  if (el.type !== 'box')
+    html += `<label>Data / teks</label><textarea data-k="text" rows="2"></textarea>`;
+
+  if (el.type === 'text')
+    html += `<div class="grid2"><div>${F('Tinggi huruf (mm)', 'fontSize', 'type=number step=0.25')}</div>
+      <div><label>Tebal</label><select data-k="bold"><option value="">Normal</option><option value="1">Bold</option></select></div></div>`;
+
+  if (el.type === 'box') html += F('Ketebalan garis (mm)', 'stroke', 'type=number step=0.1');
+
+  if (SYMBOLOGY[el.type]) {
+    html += `<label>Simbologi</label><select data-k="symbology">${
+      SYMBOLOGY[el.type].map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>`;
+    if (el.type === 'barcode')
+      html += `${F('Lebar modul (mm)', 'moduleWidth', 'type=number step=0.05')}
+        <label>Teks di bawah barcode</label><select data-k="hri">
+        <option value="1">Ya</option><option value="">Tidak</option></select>`;
+  }
+
+  html += `<div class="row" style="margin-top:10px">
+    <button id="dup">Duplikat</button><button id="del">Hapus</button></div>`;
+  box.innerHTML = html;
+
+  for (const inp of box.querySelectorAll('[data-k]')) {
+    const k = inp.dataset.k;
+    inp.value = el[k] == null ? '' : (typeof el[k] === 'boolean' ? (el[k] ? '1' : '') : el[k]);
+    inp.oninput = () => {
+      const num = inp.type === 'number';
+      el[k] = k === 'hri' || k === 'bold' ? !!inp.value : num ? +inp.value : inp.value;
+      if (k === 'rotation') el[k] = +inp.value;
+      save(); renderCanvas();
+    };
+  }
+  $('#dup').onclick = () => {
+    const c = { ...el, id: nextId(), x: el.x + 2, y: el.y + 2 };
+    label.elements.push(c); selId = c.id; save(); render();
+  };
+  $('#del').onclick = () => {
+    label.elements = label.elements.filter((e) => e.id !== el.id);
+    selId = null; save(); render();
+  };
+}
+
+// ---------- drag / resize ----------
+labelEl.addEventListener('pointerdown', (ev) => {
+  const node = ev.target.closest('.el');
+  if (!node) { selId = null; render(); return; }
+  const el = label.elements.find((e) => e.id === +node.dataset.id);
+  selId = el.id; render();
+
+  const resizing = ev.target.classList.contains('handle');
+  const scale = pxPerMm() * zoom();
+  const start = { mx: ev.clientX, my: ev.clientY, x: el.x, y: el.y, w: el.w, h: el.h };
+  const live = labelEl.querySelector(`.el[data-id="${el.id}"]`);
+
+  const move = (e) => {
+    const dx = (e.clientX - start.mx) / scale;
+    const dy = (e.clientY - start.my) / scale;
+    if (resizing) {
+      el.w = Math.max(1, +(start.w + dx).toFixed(1));
+      el.h = Math.max(1, +(start.h + dy).toFixed(1));
+      live.style.width = el.w + 'mm';
+      live.style.height = el.h + 'mm';
+    } else {
+      el.x = +(start.x + dx).toFixed(1);
+      el.y = +(start.y + dy).toFixed(1);
+      live.style.left = el.x + 'mm';
+      live.style.top = el.y + 'mm';
+    }
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    save(); render();
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  ev.preventDefault();
+});
+
+addEventListener('keydown', (e) => {
+  const el = sel();
+  if (!el || /input|textarea|select/i.test(e.target.tagName)) return;
+  const step = e.shiftKey ? 1 : 0.1;
+  const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (d) { el.x = +(el.x + d[0]).toFixed(1); el.y = +(el.y + d[1]).toFixed(1); save(); render(); e.preventDefault(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    label.elements = label.elements.filter((x) => x.id !== el.id);
+    selId = null; save(); render(); e.preventDefault();
+  }
+});
+
+// ---------- toolbar wiring ----------
+for (const b of document.querySelectorAll('[data-add]')) {
+  b.onclick = () => {
+    const el = { id: nextId(), x: 3, y: 3, rotation: 0, ...NEW[b.dataset.add] };
+    label.elements.push(el); selId = el.id; save(); render();
+  };
+}
+$('#lw').value = label.w;
+$('#lh').value = label.h;
+$('#lw').oninput = () => { label.w = +$('#lw').value || 1; save(); render(); };
+$('#lh').oninput = () => { label.h = +$('#lh').value || 1; save(); render(); };
+$('#zoom').oninput = render;
+
+$('#save').onclick = () => download('label.json', JSON.stringify(label, null, 2), 'application/json');
+$('#load').onclick = () => $('#file').click();
+$('#file').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  label = JSON.parse(await f.text()); selId = null; save();
+  $('#lw').value = label.w; $('#lh').value = label.h; render();
+};
+$('#reset').onclick = () => {
+  if (!confirm('Kosongkan label ini?')) return;
+  label = DEFAULT(); selId = null; save();
+  $('#lw').value = label.w; $('#lh').value = label.h; render();
+};
+
+const zplOpts = () => ({
+  dpi: +$('#dpi').value,
+  copies: +$('#copies').value || 1,
+  fontScale: +$('#fscale').value || 1,
+  darkness: $('#dark').value === '' ? null : +$('#dark').value,
+});
+$('#genzpl').onclick = () => { $('#zpl').value = toZpl(label, zplOpts()); };
+$('#dlzpl').onclick = () => {
+  const z = $('#zpl').value || toZpl(label, zplOpts());
+  $('#zpl').value = z;
+  download('label.zpl', z, 'text/plain');
+};
+$('#print').onclick = () => print();
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+render();
+</script>
+</body>
+</html>
