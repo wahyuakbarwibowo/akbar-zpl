@@ -1,4 +1,4 @@
-# Bartender Web
+# ZPL Creator Web
 
 Label designer berbasis web dengan export **ZPL II** untuk printer Zebra.
 Tanpa build step, tanpa `npm install` — cukup file statis.
