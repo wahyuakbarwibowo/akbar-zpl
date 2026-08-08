@@ -11,11 +11,11 @@ const fd = (s) =>
 const ROT = { 0: 'N', 90: 'R', 180: 'I', 270: 'B' };
 
 // bwip-js name -> ZPL command builder. Height/module size come from the
-// element box so what you drew is what prints.
+// element box so what you drew is what prints. d.hri = interpretation line Y/N.
 const BARCODE = {
-  code128: (el, d) => `^BY${d.mod}^BC${d.rot},${d.h},N,N,N`,
-  code39: (el, d) => `^BY${d.mod}^B3${d.rot},N,${d.h},N,N`,
-  ean13: (el, d) => `^BY${d.mod}^BE${d.rot},${d.h},N,N`,
+  code128: (el, d) => `^BY${d.mod}^BC${d.rot},${d.h},${d.hri},N,N`,
+  code39: (el, d) => `^BY${d.mod}^B3${d.rot},N,${d.h},${d.hri},N`,
+  ean13: (el, d) => `^BY${d.mod}^BE${d.rot},${d.h},${d.hri},N`,
   qrcode: (el, d) => `^BQ${d.rot},2,${d.mag}`,
   datamatrix: (el, d) => `^BX${d.rot},${d.mod},200`,
 };
@@ -38,11 +38,12 @@ export function elementToZpl(el, opt) {
   // barcode + qr
   const h = MM(el.h, dpi);
   const mod = Math.max(1, MM(el.moduleWidth || 0.25, dpi));
+  const hri = el.hri ? 'Y' : 'N';
   // QR magnification is 1..10 modules-per-dot-cell; derive from the drawn box.
   const mag = Math.min(10, Math.max(1, Math.round(MM(el.w, dpi) / 25)));
   const build = BARCODE[el.symbology] || BARCODE.code128;
   const data = el.symbology === 'qrcode' ? `LA,${fd(el.text)}` : fd(el.text);
-  return `${at}${build(el, { h, mod, mag, rot })}^FH\\^FD${data}^FS`;
+  return `${at}${build(el, { h, mod, mag, rot, hri })}^FH\\^FD${data}^FS`;
 }
 
 const ROT_BACK = { N: 0, R: 90, I: 180, B: 270 };
