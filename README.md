@@ -22,7 +22,13 @@ sebagai ES module.
 - Panel properti: posisi, ukuran, rotasi, tinggi huruf, simbologi, lebar modul, HRI text
 - Ukuran label bebas (mm), zoom
 - Autosave ke `localStorage`; simpan/buka template sebagai JSON
+- Import file `.zpl` / `.prn` / `.txt` berisi ZPL — termasuk output tool lain
+  (`^FT`, `^BY` terpisah, HRI, `~SD`, `^PQ`); lihat batasannya di
+  [PANDUAN.md](PANDUAN.md)
 - Export `.zpl`, atau cetak/PDF lewat dialog print browser
+
+Penjelasan perintah ZPL yang dipakai (darkness/"power", speed, konversi
+mm→dots, dst) ada di **[PANDUAN.md](PANDUAN.md)**.
 
 ## Kenapa layout pakai unit `mm`
 
