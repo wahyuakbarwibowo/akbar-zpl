@@ -50,4 +50,24 @@ assert.equal(roundtrip.elements[2].symbology, 'qrcode');
 assert.equal(roundtrip.elements[2].text, 'hello');
 assert.ok(Math.abs(roundtrip.elements[2].w - 20) < 3);
 
+// import ZPL from another tool: ^FT positioning, standalone ^BY, HRI flag,
+// ~SD darkness, ^PQ copies
+const foreign = fromZpl(`~SD20
+^XA
+^PW406^LL203
+^BY3
+^FT30,120^BCN,80,Y,N,N^FD9876^FS
+^FT20,60^A0N,40,40^FDHello^FS
+^PQ4,0,1,Y
+^XZ`, { dpi: 203 });
+assert.equal(foreign.darkness, 20);
+assert.equal(foreign.copies, 4);
+const [bc, txt] = foreign.elements;
+assert.equal(bc.type, 'barcode');
+assert.equal(bc.hri, true);
+assert.ok(Math.abs(bc.moduleWidth - 0.4) < 0.05); // ^BY3 @ 203dpi
+assert.ok(Math.abs(bc.y - 5) < 0.2); // ^FT anchors bottom: 120dots - 80dots height
+assert.equal(txt.text, 'Hello');
+assert.ok(Math.abs(txt.y - 2.5) < 0.2);
+
 console.log('ok\n---\n' + zpl);

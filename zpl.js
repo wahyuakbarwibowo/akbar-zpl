@@ -52,47 +52,75 @@ const MM_BACK = (dots, dpi) => +((dots / dpi) * 25.4).toFixed(1);
 const unfd = (s) =>
   String(s ?? '').replace(/\\([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 
-// ponytail: parses only the commands elementToZpl emits (^FO/^GB/^A0/^BY+^BC|^B3|^BE/^BQ/^BX),
-// not the full ZPL grammar — ZPL from other tools may carry commands this misses.
+// Parses the common label commands: ^FO/^FT positioning, ^GB, ^A* text,
+// ^BY (inline or standalone), ^BC/^B3/^BE with HRI flag, ^BQ, ^BX.
+// Also reads ~SD/^MD darkness and ^PQ copies into label.darkness/label.copies.
+// ponytail: not the full ZPL grammar — ^GF graphics, ^SN serial fields, stored
+// formats (^DF/^XF) and exotic symbologies are skipped silently.
 export function fromZpl(text, opt = {}) {
   const dpi = opt.dpi || 203;
   const pw = +(/\^PW(\d+)/.exec(text)?.[1] || MM(50, dpi));
   const ll = +(/\^LL(\d+)/.exec(text)?.[1] || MM(25, dpi));
   const label = { w: MM_BACK(pw, dpi), h: MM_BACK(ll, dpi), elements: [] };
 
-  const blocks = text.split('^FO').slice(1);
+  const sd = /[~^]SD(\d+)/.exec(text) || /\^MD(-?\d+)/.exec(text);
+  if (sd) label.darkness = +sd[1];
+  const pq = /\^PQ(\d+)/.exec(text);
+  if (pq && +pq[1] > 1) label.copies = +pq[1];
+
+  // split on ^FO/^FT keeping which one was used; parts[0] is the preamble,
+  // then pairs of [delimiter, block]. ^BY may live anywhere before the barcode
+  // command, so track the latest module width across blocks.
+  let mod = 2; // dots; ZPL default ^BY2
+  const parts = text.split(/\^(F[OT])/);
+  const pickBy = (s) => { const m = /\^BY(\d+)/.exec(s); if (m) mod = +m[1]; };
+  pickBy(parts[0]);
+
   let id = 1;
-  for (const block of blocks) {
-    const [xy, ...rest] = block.split('^');
-    const body = '^' + rest.join('^');
-    const [xs, ys] = xy.split(',');
-    const x = MM_BACK(+xs, dpi);
-    const y = MM_BACK(+ys, dpi);
-    const fd = /\^FD(.*?)\^FS/.exec(body)?.[1];
+  for (let i = 1; i < parts.length; i += 2) {
+    const isFT = parts[i] === 'FT';
+    const body = '^' + parts[i + 1];
+    pickBy(body);
+    const xy = /^(\d+),(\d+)/.exec(parts[i + 1]);
+    const x = MM_BACK(+(xy?.[1] || 0), dpi);
+    let y = MM_BACK(+(xy?.[2] || 0), dpi);
+    const data = unfd(/\^FD([\s\S]*?)(?=\^FS|\^XZ|$)/.exec(body)?.[1]);
+    const moduleWidth = MM_BACK(mod, dpi);
 
     let m;
     if ((m = /\^GB(\d+),(\d+),(\d+)/.exec(body))) {
       label.elements.push({ id: id++, type: 'box', x, y,
         w: MM_BACK(+m[1], dpi), h: MM_BACK(+m[2], dpi), stroke: MM_BACK(+m[3], dpi), rotation: 0 });
-    } else if ((m = /\^A0(\w),(\d+),(\d+)/.exec(body))) {
+    } else if ((m = /\^A[0-9A-Z@]([NRIB]),(\d+)/.exec(body))) {
+      const fontSize = MM_BACK(+m[2], dpi);
+      // ^FT anchors text at its baseline (bottom); ^FO at the top-left.
+      if (isFT) y = Math.max(0, +(y - fontSize).toFixed(1));
       label.elements.push({ id: id++, type: 'text', x, y,
-        w: MM_BACK(+m[3] || 200, dpi) || 40, h: MM_BACK(+m[2], dpi),
-        fontSize: MM_BACK(+m[2], dpi), rotation: ROT_BACK[m[1]] ?? 0, text: unfd(fd) });
-    } else if ((m = /\^BY(\d+)\^(BC|B3|BE)(\w),(?:N,)?(\d+)/.exec(body))) {
-      const symbology = { BC: 'code128', B3: 'code39', BE: 'ean13' }[m[2]];
-      const h = MM_BACK(+m[4], dpi);
-      label.elements.push({ id: id++, type: 'barcode', symbology, x, y,
-        w: MM_BACK(+m[1] * 60, dpi), h, moduleWidth: MM_BACK(+m[1], dpi),
-        rotation: ROT_BACK[m[3]] ?? 0, text: unfd(fd), hri: false });
-    } else if ((m = /\^BQ(\w),2,(\d+)/.exec(body))) {
+        w: Math.max(10, +(fontSize * 0.6 * data.length).toFixed(1)), h: fontSize,
+        fontSize, rotation: ROT_BACK[m[1]] ?? 0, text: data });
+    } else if ((m = /\^(BC|BE)([NRIB]),(\d+),?([YN])?/.exec(body))) {
+      const h = MM_BACK(+m[3], dpi);
+      label.elements.push({ id: id++, type: 'barcode',
+        symbology: m[1] === 'BC' ? 'code128' : 'ean13', x, y: isFT ? Math.max(0, +(y - h).toFixed(1)) : y,
+        w: MM_BACK(mod * 60, dpi), h, moduleWidth,
+        rotation: ROT_BACK[m[2]] ?? 0, text: data, hri: m[4] === 'Y' });
+    } else if ((m = /\^B3([NRIB]),[YN]?,(\d+),?([YN])?/.exec(body))) {
+      const h = MM_BACK(+m[2], dpi);
+      label.elements.push({ id: id++, type: 'barcode', symbology: 'code39',
+        x, y: isFT ? Math.max(0, +(y - h).toFixed(1)) : y,
+        w: MM_BACK(mod * 60, dpi), h, moduleWidth,
+        rotation: ROT_BACK[m[1]] ?? 0, text: data, hri: m[3] === 'Y' });
+    } else if ((m = /\^BQ([NRIB]),\d+,(\d+)/.exec(body))) {
       const side = MM_BACK(+m[2] * 25, dpi);
-      label.elements.push({ id: id++, type: 'qr', symbology: 'qrcode', x, y,
+      label.elements.push({ id: id++, type: 'qr', symbology: 'qrcode', x,
+        y: isFT ? Math.max(0, +(y - side).toFixed(1)) : y,
         w: side, h: side, rotation: ROT_BACK[m[1]] ?? 0,
-        text: unfd(fd || '').replace(/^LA,/, '') });
-    } else if ((m = /\^BX(\w),(\d+),/.exec(body))) {
+        text: data.replace(/^[A-Z]A,/, '') });
+    } else if ((m = /\^BX([NRIB]),(\d+),/.exec(body))) {
       const side = MM_BACK(+m[2] * 20, dpi);
-      label.elements.push({ id: id++, type: 'qr', symbology: 'datamatrix', x, y,
-        w: side, h: side, rotation: ROT_BACK[m[1]] ?? 0, text: unfd(fd) });
+      label.elements.push({ id: id++, type: 'qr', symbology: 'datamatrix', x,
+        y: isFT ? Math.max(0, +(y - side).toFixed(1)) : y,
+        w: side, h: side, rotation: ROT_BACK[m[1]] ?? 0, text: data });
     }
   }
   return label;

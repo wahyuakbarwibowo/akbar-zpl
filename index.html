@@ -79,7 +79,7 @@
   <h2>Template</h2>
   <div class="row"><button id="save">Simpan file</button><button id="load">Buka file</button></div>
   <div class="row"><button id="reset">Kosongkan</button></div>
-  <input id="file" type="file" accept=".json,.zpl,.txt" hidden>
+  <input id="file" type="file" accept=".json,.zpl,.prn,.txt" hidden>
 </aside>
 
 <main>
@@ -335,12 +335,19 @@ $('#file').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   const text = await f.text();
-  const isZpl = /^﻿?\^XA/.test(text.trim());
-  let parsed;
-  try { parsed = isZpl ? fromZpl(text, { dpi: +$('#dpi').value }) : JSON.parse(text); }
-  catch { alert('File tidak bisa dibaca sebagai template JSON maupun ZPL.'); }
-  finally { e.target.value = ''; }
-  if (!parsed) return;
+  e.target.value = '';
+  // JSON dulu; kalau gagal dan ada ^XA di mana pun (file .prn sering diawali
+  // ~SD / komentar sebelum ^XA), baca sebagai ZPL.
+  let parsed = null;
+  try { parsed = JSON.parse(text); }
+  catch { if (/\^XA/.test(text)) parsed = fromZpl(text, { dpi: +$('#dpi').value }); }
+  if (!parsed || !Array.isArray(parsed.elements)) {
+    alert('File tidak bisa dibaca sebagai template JSON maupun ZPL.');
+    return;
+  }
+  if (parsed.darkness != null) $('#dark').value = parsed.darkness;
+  if (parsed.copies != null) $('#copies').value = parsed.copies;
+  delete parsed.darkness; delete parsed.copies;
   label = parsed; selId = null; save();
   $('#lw').value = label.w; $('#lh').value = label.h; render();
 };
