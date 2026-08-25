@@ -6,47 +6,112 @@
 <title>AkbarZPL — Label Designer</title>
 <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js"></script>
 <style>
-  :root { --bg:#1e2126; --panel:#282c34; --line:#3a3f4b; --fg:#dde1e6; --accent:#5aa9e6; }
+  :root {
+    --bg:#f4f6f9; --surface:#fff; --surface-2:#fafbfc; --line:#d8dee7;
+    --fg:#1c2430; --muted:#68738a; --accent:#2563eb; --accent-fg:#fff;
+    --danger:#c0392b; --shadow:0 1px 2px #0f172a14, 0 8px 24px #0f172a0f;
+    --radius:6px;
+  }
+  [data-theme="dark"] {
+    --bg:#12151a; --surface:#1b1f27; --surface-2:#20252e; --line:#2f3742;
+    --fg:#e4e8ee; --muted:#8f9aad; --accent:#4d8dfd; --accent-fg:#0b1220;
+    --danger:#f0776a; --shadow:0 1px 2px #0006, 0 8px 24px #0007;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:13px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--fg);
-         display:grid; grid-template-columns:210px 1fr 260px; height:100vh; }
-  aside { background:var(--panel); border-right:1px solid var(--line); padding:12px; overflow:auto; }
-  aside:last-of-type { border-right:0; border-left:1px solid var(--line); }
-  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#8b929e;
-       margin:16px 0 6px; }
-  h2:first-child { margin-top:0; }
-  button { font:inherit; background:#343945; color:var(--fg); border:1px solid var(--line);
-           border-radius:5px; padding:6px 9px; cursor:pointer; }
-  button:hover { border-color:var(--accent); }
-  button.primary { background:var(--accent); color:#12232f; border-color:var(--accent); font-weight:600; }
-  .row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
-  .row > button { flex:1 1 auto; }
-  label { display:block; margin:7px 0 2px; color:#9aa2ae; font-size:11px; }
-  input, select, textarea { width:100%; font:inherit; background:#1b1e23; color:var(--fg);
-    border:1px solid var(--line); border-radius:4px; padding:5px 6px; }
-  textarea { resize:vertical; font-family:ui-monospace,monospace; }
-  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  body { margin:0; height:100vh; background:var(--bg); color:var(--fg);
+         font:13px/1.45 "Inter",system-ui,-apple-system,Segoe UI,sans-serif;
+         display:grid; grid-template-rows:auto 1fr auto; }
 
-  main { overflow:auto; padding:32px; display:grid; place-items:start center; }
+  /* ---- app bar ---- */
+  header.appbar { display:flex; align-items:center; gap:14px; padding:0 14px; height:48px;
+    background:var(--surface); border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:650; letter-spacing:-.01em; }
+  .brand .mark { width:22px; height:22px; border-radius:5px; background:var(--accent);
+    color:var(--accent-fg); display:grid; place-items:center; font-size:12px; font-weight:800; }
+  .brand small { color:var(--muted); font-weight:500; }
+  .appbar .spacer { flex:1; }
+  .appbar .divider { width:1px; height:22px; background:var(--line); }
+
+  /* ---- workspace ---- */
+  .workspace { display:grid; grid-template-columns:230px 1fr 288px; min-height:0; }
+  aside { background:var(--surface); overflow:auto; padding:0 0 16px; }
+  aside.left { border-right:1px solid var(--line); }
+  aside.right { border-left:1px solid var(--line); }
+  section.panel { padding:14px; border-bottom:1px solid var(--line); }
+  section.panel:last-child { border-bottom:0; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);
+       margin:0 0 10px; font-weight:650; }
+
+  /* ---- controls ---- */
+  button { font:inherit; background:var(--surface); color:var(--fg); border:1px solid var(--line);
+    border-radius:var(--radius); padding:6px 10px; cursor:pointer; line-height:1.3;
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    transition:background .12s, border-color .12s, color .12s; }
+  button:hover { background:var(--surface-2); border-color:#9aa6b8; }
+  button:active { transform:translateY(.5px); }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline:2px solid var(--accent); outline-offset:1px; }
+  button.primary { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600; }
+  button.primary:hover { filter:brightness(1.08); background:var(--accent); border-color:var(--accent); }
+  button.ghost { border-color:transparent; background:transparent; color:var(--muted); }
+  button.ghost:hover { background:var(--surface-2); color:var(--fg); }
+  button.danger:hover { border-color:var(--danger); color:var(--danger); }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+  .row:last-child { margin-bottom:0; }
+  .row > button { flex:1 1 auto; }
+  .tile { flex-direction:column; gap:4px; padding:10px 6px; font-size:11.5px; color:var(--muted); }
+  .tile b { font-size:15px; font-weight:500; color:var(--fg); line-height:1; }
+  .tile:hover { color:var(--fg); }
+  label { display:block; margin:9px 0 3px; color:var(--muted); font-size:11px; font-weight:500; }
+  .grid2 > div > label:first-child, .panel > label:first-child { margin-top:0; }
+  input, select, textarea { width:100%; font:inherit; background:var(--surface-2); color:var(--fg);
+    border:1px solid var(--line); border-radius:var(--radius); padding:6px 8px; }
+  input[type=range] { padding:0; background:none; border:0; accent-color:var(--accent); }
+  textarea { resize:vertical; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .hint { color:var(--muted); font-size:11px; margin-top:6px; }
+  .empty { color:var(--muted); font-size:12px; text-align:center; padding:22px 8px;
+    border:1px dashed var(--line); border-radius:var(--radius); }
+
+  /* ---- canvas ---- */
+  main { overflow:auto; padding:40px; display:grid; place-items:start center;
+    background:var(--bg);
+    background-image:radial-gradient(var(--line) 1px, transparent 1px);
+    background-size:16px 16px; }
   #stage { transform-origin:top center; }
-  #label { position:relative; background:#fff; color:#000; box-shadow:0 6px 28px #0008;
-           overflow:hidden; }
+  #label { position:relative; background:#fff; color:#000; box-shadow:var(--shadow);
+           overflow:hidden; border-radius:1px; }
   .el { position:absolute; cursor:move; outline:1px dashed transparent; user-select:none;
         transform-origin:top left; }
-  .el:hover { outline-color:#aaa; }
+  .el:hover { outline-color:#b6bfcc; }
   .el.sel { outline:1px solid var(--accent); }
   .el.text { white-space:pre; line-height:1; }
   .el canvas { width:100%; height:100%; display:block; }
-  .handle { position:absolute; right:-4px; bottom:-4px; width:9px; height:9px;
-            background:var(--accent); cursor:nwse-resize; }
+  .handle { position:absolute; right:-4px; bottom:-4px; width:9px; height:9px; border-radius:2px;
+            background:var(--accent); box-shadow:0 0 0 1px #fff; cursor:nwse-resize; }
   .el:not(.sel) .handle { display:none; }
-  #zpl { height:180px; font-size:11px; }
+  #zpl { height:150px; }
   #probe { position:absolute; width:100mm; visibility:hidden; }
+
+  /* ---- status bar ---- */
+  footer.statusbar { display:flex; align-items:center; gap:16px; height:28px; padding:0 14px;
+    background:var(--surface); border-top:1px solid var(--line);
+    color:var(--muted); font-size:11.5px; }
+  footer .spacer { flex:1; }
+  footer b { font-weight:600; color:var(--fg); }
+
+  /* ---- toast ---- */
+  #toasts { position:fixed; right:16px; bottom:44px; display:grid; gap:8px; z-index:50; }
+  .toast { background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--accent);
+    border-radius:var(--radius); box-shadow:var(--shadow); padding:9px 12px; max-width:320px;
+    animation:pop .16s ease-out; }
+  .toast.err { border-left-color:var(--danger); }
+  @keyframes pop { from { opacity:0; transform:translateY(6px); } }
 
   @media print {
     body { display:block; background:#fff; }
-    aside, #toolbar { display:none; }
-    main { padding:0; overflow:visible; }
+    aside, header.appbar, footer.statusbar, #toasts { display:none; }
+    main { padding:0; overflow:visible; background:none; }
     #stage { transform:none !important; }
     #label { box-shadow:none; }
     .el { outline:0 !important; }
@@ -56,30 +121,49 @@
 </head>
 <body>
 <div id="probe"></div>
+<div id="toasts"></div>
 
-<aside>
-  <h2>Tambah objek</h2>
-  <div class="row">
-    <button data-add="text">Teks</button>
-    <button data-add="box">Kotak</button>
-  </div>
-  <div class="row">
-    <button data-add="barcode">Barcode</button>
-    <button data-add="qr">QR</button>
-  </div>
-
-  <h2>Label</h2>
-  <div class="grid2">
-    <div><label>Lebar (mm)</label><input id="lw" type="number" step="0.5"></div>
-    <div><label>Tinggi (mm)</label><input id="lh" type="number" step="0.5"></div>
-  </div>
-  <label>Zoom</label>
-  <input id="zoom" type="range" min="1" max="6" step="0.25" value="3">
-
-  <h2>Template</h2>
-  <div class="row"><button id="save">Simpan file</button><button id="load">Buka file</button></div>
-  <div class="row"><button id="reset">Kosongkan</button></div>
+<header class="appbar">
+  <div class="brand"><span class="mark">Z</span> AkbarZPL <small>Label Designer</small></div>
+  <div class="divider"></div>
+  <button id="save">Simpan file</button>
+  <button id="load">Buka file</button>
+  <button id="print">Cetak / PDF</button>
+  <div class="spacer"></div>
+  <button class="ghost danger" id="reset">Kosongkan</button>
+  <button class="ghost" id="theme" title="Ganti tema terang/gelap">Tema</button>
+  <button class="primary" id="dlzpl">Unduh .zpl</button>
   <input id="file" type="file" accept=".json,.zpl,.prn,.txt" hidden>
+</header>
+
+<div class="workspace">
+<aside class="left">
+  <section class="panel">
+    <h2>Tambah objek</h2>
+    <div class="row">
+      <button class="tile" data-add="text"><b>T</b>Teks</button>
+      <button class="tile" data-add="box"><b>▭</b>Kotak</button>
+    </div>
+    <div class="row">
+      <button class="tile" data-add="barcode"><b>||||</b>Barcode</button>
+      <button class="tile" data-add="qr"><b>▦</b>QR</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Ukuran label</h2>
+    <div class="grid2">
+      <div><label>Lebar (mm)</label><input id="lw" type="number" step="0.5"></div>
+      <div><label>Tinggi (mm)</label><input id="lh" type="number" step="0.5"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Tampilan</h2>
+    <label>Zoom</label>
+    <input id="zoom" type="range" min="1" max="6" step="0.25" value="3">
+    <p class="hint">Panah = geser 0,1 mm · Shift+panah = 1 mm · Delete = hapus objek.</p>
+  </section>
 </aside>
 
 <main>
@@ -87,27 +171,39 @@
   <div id="stage"><div id="label"></div></div>
 </main>
 
-<aside>
-  <h2>Properti</h2>
-  <div id="props">Pilih sebuah objek.</div>
+<aside class="right">
+  <section class="panel">
+    <h2>Properti objek</h2>
+    <div id="props"></div>
+  </section>
 
-  <h2>Cetak</h2>
-  <div class="grid2">
-    <div><label>DPI printer</label>
-      <select id="dpi"><option>203</option><option>300</option><option>600</option></select></div>
-    <div><label>Jumlah</label><input id="copies" type="number" min="1" value="1"></div>
-  </div>
-  <div class="grid2">
-    <div><label>Darkness (0–30)</label><input id="dark" type="number" min="0" max="30" placeholder="—"></div>
-    <div><label>Kalibrasi teks</label><input id="fscale" type="number" step="0.05" value="1"></div>
-  </div>
-  <div class="row" style="margin-top:8px">
-    <button class="primary" id="genzpl">Buat ZPL</button>
-    <button id="dlzpl">Unduh .zpl</button>
-  </div>
-  <div class="row"><button id="print">Cetak / PDF (browser)</button></div>
-  <textarea id="zpl" spellcheck="false" placeholder="Hasil ZPL muncul di sini"></textarea>
+  <section class="panel">
+    <h2>Pengaturan cetak</h2>
+    <div class="grid2">
+      <div><label>DPI printer</label>
+        <select id="dpi"><option>203</option><option>300</option><option>600</option></select></div>
+      <div><label>Jumlah cetak</label><input id="copies" type="number" min="1" value="1"></div>
+      <div><label>Darkness (0–30)</label><input id="dark" type="number" min="0" max="30" placeholder="—"></div>
+      <div><label>Kalibrasi teks</label><input id="fscale" type="number" step="0.05" value="1"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Keluaran ZPL</h2>
+    <div class="row"><button class="primary" id="genzpl">Buat ZPL</button></div>
+    <textarea id="zpl" spellcheck="false" placeholder="Hasil ZPL muncul di sini"></textarea>
+  </section>
 </aside>
+</div>
+
+<footer class="statusbar">
+  <span>Label <b id="stLabel">—</b></span>
+  <span>Objek <b id="stCount">0</b></span>
+  <span>Terpilih <b id="stSel">—</b></span>
+  <div class="spacer"></div>
+  <span>Zoom <b id="stZoom">—</b></span>
+  <span id="stSaved">Tersimpan otomatis</span>
+</footer>
 
 <script type="module">
 import { toZpl, fromZpl } from './zpl.js';
@@ -115,6 +211,22 @@ import { toZpl, fromZpl } from './zpl.js';
 const $ = (s) => document.querySelector(s);
 const labelEl = $('#label');
 const KEY = 'akbarzpl';
+
+function toast(msg, err) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (err ? ' err' : '');
+  t.textContent = msg;
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+// ponytail: tema disimpan di localStorage, ikut prefers-color-scheme kalau belum dipilih.
+const THEME = 'akbarzpl.theme';
+const setTheme = (t) => { document.documentElement.dataset.theme = t; localStorage.setItem(THEME, t); };
+setTheme(localStorage.getItem(THEME) ||
+  (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('#theme').onclick = () =>
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
 const DEFAULT = () => ({
   w: 50, h: 25,
@@ -150,7 +262,15 @@ function save() { localStorage.setItem(KEY, JSON.stringify(label)); }
 // ---------- render ----------
 // render() = kanvas + panel properti. renderCanvas() saja saat mengedit properti,
 // supaya input yang sedang diketik tidak kehilangan fokus.
-function render() { renderCanvas(); renderProps(); }
+function render() { renderCanvas(); renderProps(); renderStatus(); }
+
+function renderStatus() {
+  const el = sel();
+  $('#stLabel').textContent = `${label.w} × ${label.h} mm`;
+  $('#stCount').textContent = label.elements.length;
+  $('#stSel').textContent = el ? `${el.type} #${el.id}` : '—';
+  $('#stZoom').textContent = Math.round(zoom() * 100) + '%';
+}
 
 function renderCanvas() {
   $('#stage').style.transform = `scale(${zoom()})`;
@@ -216,7 +336,10 @@ const F = (lbl, key, attrs = 'type=number step=0.5') =>
 function renderProps() {
   const el = sel();
   const box = $('#props');
-  if (!el) { box.textContent = 'Pilih sebuah objek.'; return; }
+  if (!el) {
+    box.innerHTML = '<div class="empty">Belum ada objek terpilih.<br>Klik objek di kanvas untuk mengubah propertinya.</div>';
+    return;
+  }
 
   let html = `<div class="grid2">
       <div>${F('X (mm)', 'x')}</div><div>${F('Y (mm)', 'y')}</div>
@@ -329,7 +452,10 @@ $('#lw').oninput = () => { label.w = +$('#lw').value || 1; save(); render(); };
 $('#lh').oninput = () => { label.h = +$('#lh').value || 1; save(); render(); };
 $('#zoom').oninput = render;
 
-$('#save').onclick = () => download('label.json', JSON.stringify(label, null, 2), 'application/json');
+$('#save').onclick = () => {
+  download('label.json', JSON.stringify(label, null, 2), 'application/json');
+  toast('Template disimpan sebagai label.json');
+};
 $('#load').onclick = () => $('#file').click();
 $('#file').onchange = async (e) => {
   const f = e.target.files[0];
@@ -342,7 +468,7 @@ $('#file').onchange = async (e) => {
   try { parsed = JSON.parse(text); }
   catch { if (/\^XA/.test(text)) parsed = fromZpl(text, { dpi: +$('#dpi').value }); }
   if (!parsed || !Array.isArray(parsed.elements)) {
-    alert('File tidak bisa dibaca sebagai template JSON maupun ZPL.');
+    toast('File tidak bisa dibaca sebagai template JSON maupun ZPL.', true);
     return;
   }
   if (parsed.darkness != null) $('#dark').value = parsed.darkness;
@@ -350,6 +476,7 @@ $('#file').onchange = async (e) => {
   delete parsed.darkness; delete parsed.copies;
   label = parsed; selId = null; save();
   $('#lw').value = label.w; $('#lh').value = label.h; render();
+  toast(`Template dimuat — ${label.elements.length} objek.`);
 };
 $('#reset').onclick = () => {
   if (!confirm('Kosongkan label ini?')) return;
@@ -368,6 +495,7 @@ $('#dlzpl').onclick = () => {
   const z = $('#zpl').value || toZpl(label, zplOpts());
   $('#zpl').value = z;
   download('label.zpl', z, 'text/plain');
+  toast('label.zpl diunduh');
 };
 $('#print').onclick = () => print();
 
