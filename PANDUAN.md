@@ -72,11 +72,12 @@ berbeda di DPI berbeda.
 | Teks | `^A0<rot>,<tinggi>,0` | font `0` = font skalabel bawaan; tinggi dots × field **Kalibrasi teks** |
 | Kotak | `^GBw,h,tebal` | tebal garis min 1 dot |
 | Lebar modul barcode | `^BY<dots>` | dari field **Lebar modul (mm)** |
-| Code 128 | `^BC<rot>,<h>,<Y/N>,N,N` | param ke-3 = HRI (teks di bawah barcode) |
+| Code 128 | `^BC<rot>,<h>,<Y/N>,N,N,A` | param ke-3 = HRI (teks di bawah barcode); `A` = subset otomatis |
 | Code 39 | `^B3<rot>,N,<h>,<Y/N>,N` | param ke-4 = HRI |
 | EAN-13 | `^BE<rot>,<h>,<Y/N>,N` | param ke-3 = HRI |
-| QR | `^BQ<rot>,2,<mag>` | mag 1–10, diturunkan dari lebar box; data diprefix `LA,` (auto-mode) |
-| Data Matrix | `^BX<rot>,<mod>,200` | 200 = kualitas ECC |
+| QR | `^BQ<rot>,2,<mag>` | mag 1–10, terbesar yang muat di kotak sesuai isi data; data diprefix `LA,` (auto-mode) |
+| Data Matrix | `^BX<rot>,<mod>,200` | mod = terbesar yang muat di kotak; 200 = kualitas ECC |
+| Gambar | `^GFA,…` | bitmap 1-bit seukuran dot printer |
 | Data | `^FH\^FD…^FS` | `^FH\` = hex-escape aktif; `^ ~ \` di data jadi `\5E` dll (fungsi `fd`) |
 
 Rotasi: `N`=0°, `R`=90°, `I`=180°, `B`=270° (tabel `ROT`).
@@ -98,16 +99,16 @@ Yang dibaca:
   setelahnya).
 - `^GB`, semua font `^A*`, `^BC`/`^B3`/`^BE` (termasuk flag HRI), `^BQ`, `^BX`.
 
-Yang **dilewati diam-diam**: `^GF` (gambar bitmap), `^SN` (serial number),
-format tersimpan `^DF`/`^XF`, simbologi lain (PDF417, UPC, dsb). Kalau hasil
-import terlihat kurang objek, kemungkinan objek itu salah satu di atas.
+Yang **dilewati, dengan peringatan** setelah import: `^GF` (gambar bitmap), `^SN` (serial number),
+format tersimpan `^DF`/`^XF`, simbologi lain (PDF417, UPC, dsb). Perintah
+lain yang tidak dikenali (mis. `^PR`, `^MM`) juga disebut di peringatan.
 
 ## Alur data lengkap
 
 ```
 UI (mm) ──save──> localStorage / label.json
    │
-   ├─ Buat ZPL ──> toZpl(label, {dpi, copies, darkness, fontScale}) ──> textarea / label.zpl
+   ├─ Buat ZPL ──> toZplBatch(label, barisCSV, {dpi, copies, …}) ──> textarea / label.zpl
    │
    └─ Buka file ──> JSON.parse  ──gagal──> fromZpl(text, {dpi}) ──> UI
 ```

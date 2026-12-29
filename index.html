@@ -86,7 +86,10 @@
   .el:hover { outline-color:#b6bfcc; }
   .el.sel { outline:1px solid var(--accent); }
   .el.text { white-space:pre; line-height:1; }
-  .el canvas { width:100%; height:100%; display:block; }
+  .el canvas { width:100%; height:100%; display:block; image-rendering:pixelated; }
+  .el .hri { position:absolute; top:100%; left:0; right:0; text-align:center; white-space:pre;
+             line-height:1.2; font-family:ui-monospace,Menlo,monospace; }
+  .el .bad { color:#c33; font:2mm/1.2 sans-serif; overflow:hidden; height:100%; border:.2mm solid #c33; }
   .handle { position:absolute; right:-4px; bottom:-4px; width:9px; height:9px; border-radius:2px;
             background:var(--accent); box-shadow:0 0 0 1px #fff; cursor:nwse-resize; }
   .el:not(.sel) .handle { display:none; }
@@ -132,7 +135,10 @@
   <div class="spacer"></div>
   <button class="ghost danger" id="reset">Kosongkan</button>
   <button class="ghost" id="theme" title="Ganti tema terang/gelap">Tema</button>
-  <button class="primary" id="dlzpl">Unduh .zpl</button>
+  <button id="dlzpl">Unduh .zpl</button>
+  <button class="primary" id="send">Cetak ke Zebra</button>
+  <input id="imgfile" type="file" accept="image/*" hidden>
+  <input id="csvfile" type="file" accept=".csv,.tsv,.txt" hidden>
   <input id="file" type="file" accept=".json,.zpl,.prn,.txt" hidden>
 </header>
 
@@ -147,6 +153,7 @@
     <div class="row">
       <button class="tile" data-add="barcode"><b>||||</b>Barcode</button>
       <button class="tile" data-add="qr"><b>▦</b>QR</button>
+      <button class="tile" id="addimg"><b>▣</b>Gambar</button>
     </div>
   </section>
 
@@ -156,6 +163,14 @@
       <div><label>Lebar (mm)</label><input id="lw" type="number" step="0.5"></div>
       <div><label>Tinggi (mm)</label><input id="lh" type="number" step="0.5"></div>
     </div>
+  </section>
+
+  <section class="panel">
+    <h2>Data &amp; nomor seri</h2>
+    <div class="row"><button id="csv">Muat CSV</button><button id="csvclear" hidden>Lepas</button></div>
+    <p class="hint" id="csvinfo"></p>
+    <label for="serial">Nomor awal untuk {{no}}</label>
+    <input id="serial" placeholder="SN-0001">
   </section>
 
   <section class="panel">
@@ -206,7 +221,7 @@
 </footer>
 
 <script type="module">
-import { toZpl, fromZpl } from './zpl.js';
+import { toZplBatch, fromZpl, fillLabel, parseCsv, serialAt, MM, module2d } from './zpl.js';
 
 const $ = (s) => document.querySelector(s);
 const labelEl = $('#label');
@@ -217,7 +232,7 @@ function toast(msg, err) {
   t.className = 'toast' + (err ? ' err' : '');
   t.textContent = msg;
   $('#toasts').append(t);
-  setTimeout(() => t.remove(), 3500);
+  setTimeout(() => t.remove(), err ? 9000 : 3500);
 }
 
 // ponytail: tema disimpan di localStorage, ikut prefers-color-scheme kalau belum dipilih.
@@ -257,7 +272,70 @@ const SYMBOLOGY = {
   qr: [['qrcode', 'QR Code'], ['datamatrix', 'Data Matrix']],
 };
 
-function save() { localStorage.setItem(KEY, JSON.stringify(label)); }
+function save() {
+  staleZpl();
+  try { localStorage.setItem(KEY, JSON.stringify(label)); }
+  catch { toast('Autosave gagal: penyimpanan browser penuh. Pakai "Simpan file".', true); }
+}
+// ZPL di textarea hanya berlaku untuk label & pengaturan saat dibuat. Dikosongkan
+// begitu ada yang berubah, supaya yang diunduh/dicetak tidak pernah versi lama.
+function staleZpl() { $('#zpl').value = ''; job = null; }
+let job = null; // hasil toZplBatch terakhir
+
+let rows = null; // baris CSV; hanya di memori
+
+// ---------- ukuran cetak sebenarnya ----------
+const dpi = () => +$('#dpi').value;
+const mmOf = (dots) => (dots / dpi()) * 25.4;
+
+// Lebar simbol dalam modul. Melempar error kalau datanya tidak valid.
+function modules(el) {
+  const o = el.symbology === 'qrcode' ? { eclevel: 'L' } : {}; // sama dengan ^FDLA,
+  const raw = bwipjs.raw(el.symbology, String(el.text || ''), o)[0];
+  return raw.pixx || raw.sbs.reduce((a, b) => a + b, 0);
+}
+const modDots = (el) => Math.max(1, MM(el.moduleWidth || 0.25, dpi()));
+
+// Lebar barcode 1D hanya bisa berubah per dot modul.
+function fitWidth(el) {
+  try {
+    const dots = Math.max(1, Math.round(MM(el.w, dpi()) / modules(filled(el))));
+    el.moduleWidth = +mmOf(dots).toFixed(3);
+  } catch { /* data tidak valid; preview sudah menampilkan pesannya */ }
+}
+
+// Isi {{kolom}} dari baris CSV pertama untuk preview.
+function filled(el) {
+  try { return fillLabel({ ...label, elements: [el] }, rows?.[0]).elements[0]; }
+  catch { return el; }
+}
+
+const images = new Map();
+function image(src) {
+  let img = images.get(src);
+  if (!img) {
+    img = new Image();
+    img.onload = () => renderCanvas();
+    img.src = src;
+    images.set(src, img);
+  }
+  return img;
+}
+
+// Gambar -> piksel RGBA seukuran dot printer. rot=0 untuk preview (CSS yang memutar).
+function raster(el, rot = el.rotation || 0) {
+  const img = image(el.src);
+  if (!img.complete || !img.naturalWidth) throw new Error('Gambar belum siap atau rusak');
+  const w = Math.max(1, MM(el.w, dpi())), h = Math.max(1, MM(el.h, dpi()));
+  const c = document.createElement('canvas');
+  [c.width, c.height] = rot % 180 ? [h, w] : [w, h];
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate((rot * Math.PI) / 180);
+  g.drawImage(img, -w / 2, -h / 2, w, h);
+  return g.getImageData(0, 0, c.width, c.height);
+}
 
 // ---------- render ----------
 // render() = kanvas + panel properti. renderCanvas() saja saat mengedit properti,
@@ -278,13 +356,16 @@ function renderCanvas() {
   labelEl.style.height = label.h + 'mm';
   labelEl.textContent = '';
 
-  for (const el of label.elements) {
+  for (const src of label.elements) {
+    const el = filled(src);
     const d = document.createElement('div');
     d.className = 'el ' + el.type + (el.id === selId ? ' sel' : '');
     d.dataset.id = el.id;
     Object.assign(d.style, {
       left: el.x + 'mm', top: el.y + 'mm', width: el.w + 'mm', height: el.h + 'mm',
-      transform: el.rotation ? `rotate(${el.rotation}deg)` : '',
+      // ^FO menunjuk pojok kiri-atas objek SETELAH diputar
+      transform: { 90: 'rotate(90deg) translateY(-100%)', 180: 'rotate(180deg) translate(-100%,-100%)',
+        270: 'rotate(270deg) translateX(-100%)' }[el.rotation] || '',
     });
 
     if (el.type === 'text') {
@@ -292,12 +373,21 @@ function renderCanvas() {
       if (el.bold) d.style.fontWeight = '700';
       d.textContent = el.text;
       d.style.height = 'auto';
+      if (el.rotation) d.style.width = 'max-content';
     } else if (el.type === 'box') {
       d.style.border = `${el.stroke}mm solid #000`;
     } else {
       const c = document.createElement('canvas');
-      d.append(c);
-      drawBarcode(c, el);
+      try {
+        if (el.type === 'image') drawImage(c, el);
+        else drawBarcode(c, el, src, d);
+        d.prepend(c);
+      } catch (e) {
+        const m = document.createElement('div');
+        m.className = 'bad';
+        m.textContent = String(e.message || e);
+        d.append(m);
+      }
     }
 
     const h = document.createElement('div');
@@ -307,25 +397,39 @@ function renderCanvas() {
   }
 }
 
-function drawBarcode(canvas, el) {
-  try {
-    // ponytail: 2D symbols size themselves from the data; `height` is a linear-only
-    // option and bwip-js rejects the key even when undefined.
-    const opts = { bcid: el.symbology, text: String(el.text || ''), scale: 3,
-                   paddingwidth: 0, paddingheight: 0 };
-    if (el.type === 'barcode') {
-      opts.height = Math.max(2, el.h - (el.hri ? 3 : 0));
-      opts.includetext = !!el.hri;
-      opts.textxalign = 'center';
-    }
-    bwipjs.toCanvas(canvas, opts);
-  } catch (e) {
-    // ponytail: invalid data for a symbology (e.g. letters in EAN-13) just shows
-    // an empty box; the message is enough feedback without a validation layer.
-    const g = canvas.getContext('2d');
-    canvas.width = 200; canvas.height = 60;
-    g.fillStyle = '#c33'; g.font = '14px sans-serif';
-    g.fillText(String(e.message || e).slice(0, 40), 2, 20);
+function drawImage(canvas, el) {
+  const px = raster(el, 0);
+  for (let i = 0; i < px.data.length; i += 4) {
+    const lum = px.data[i] * 0.299 + px.data[i + 1] * 0.587 + px.data[i + 2] * 0.114;
+    px.data[i] = px.data[i + 1] = px.data[i + 2] = lum < (el.threshold || 128) ? 0 : 255;
+  }
+  canvas.width = px.width; canvas.height = px.height;
+  canvas.getContext('2d').putImageData(px, 0, 0);
+}
+
+// Simbol digambar seukuran hasil cetak, bukan ditarik memenuhi kotak.
+function drawBarcode(canvas, el, src, box) {
+  const count = modules(el);
+  // ponytail: `height` is a linear-only option; bwip-js rejects the key on 2D
+  // symbols even when undefined.
+  const opts = { bcid: el.symbology, text: String(el.text || ''), scale: 3 };
+  if (el.symbology === 'qrcode') opts.eclevel = 'L';
+  if (el.type === 'barcode') opts.height = 10;
+  bwipjs.toCanvas(canvas, opts);
+
+  if (el.type === 'qr') {
+    canvas.style.width = canvas.style.height = mmOf(count * module2d(el, { dpi: dpi(), modules })) + 'mm';
+    return;
+  }
+  const mod = modDots(el);
+  src.w = +mmOf(count * mod).toFixed(1);
+  box.style.width = src.w + 'mm';
+  if (el.hri) {
+    const t = document.createElement('div');
+    t.className = 'hri';
+    t.style.fontSize = mmOf(9 * mod) + 'mm';
+    t.textContent = el.text;
+    box.append(t);
   }
 }
 
@@ -348,8 +452,12 @@ function renderProps() {
     <label>Rotasi</label>
     <select data-k="rotation">${[0, 90, 180, 270].map((r) => `<option value="${r}">${r}°</option>`).join('')}</select>`;
 
-  if (el.type !== 'box')
-    html += `<label>Data / teks</label><textarea data-k="text" rows="2"></textarea>`;
+  if (el.type !== 'box' && el.type !== 'image')
+    html += `<label>Data / teks</label><textarea data-k="text" rows="2"></textarea>
+      <p class="hint">{{nama kolom}} = isi dari CSV · {{no}} = nomor seri</p>`;
+
+  if (el.type === 'image')
+    html += F('Ambang hitam (1–255)', 'threshold', 'type=number min=1 max=255 step=8');
 
   if (el.type === 'text')
     html += `<div class="grid2"><div>${F('Tinggi huruf (mm)', 'fontSize', 'type=number step=0.25')}</div>
@@ -377,6 +485,10 @@ function renderProps() {
       const num = inp.type === 'number';
       el[k] = k === 'hri' || k === 'bold' ? !!inp.value : num ? +inp.value : inp.value;
       if (k === 'rotation') el[k] = +inp.value;
+      if (el.type === 'barcode' && k === 'w') {
+        fitWidth(el);
+        box.querySelector('[data-k=moduleWidth]').value = el.moduleWidth;
+      }
       save(); renderCanvas();
     };
   }
@@ -420,6 +532,7 @@ labelEl.addEventListener('pointerdown', (ev) => {
   const up = () => {
     removeEventListener('pointermove', move);
     removeEventListener('pointerup', up);
+    if (resizing && el.type === 'barcode') fitWidth(el);
     save(); render();
   };
   addEventListener('pointermove', move);
@@ -446,8 +559,68 @@ for (const b of document.querySelectorAll('[data-add]')) {
     label.elements.push(el); selId = el.id; save(); render();
   };
 }
-$('#lw').value = label.w;
-$('#lh').value = label.h;
+
+$('#addimg').onclick = () => $('#imgfile').click();
+$('#imgfile').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    // Diperkecil supaya muat di localStorage; 1000 px cukup untuk ~12 cm @203 dpi.
+    const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const fit = Math.min((label.w * 0.4) / c.width, (label.h * 0.6) / c.height);
+    const el = { id: nextId(), type: 'image', x: 3, y: 3, rotation: 0, threshold: 128,
+      w: Math.max(1, +(c.width * fit).toFixed(1)), h: Math.max(1, +(c.height * fit).toFixed(1)),
+      src: c.toDataURL('image/png') };
+    label.elements.push(el); selId = el.id; save(); render();
+  } catch { toast('Gambar tidak bisa dibaca.', true); }
+};
+
+function renderCsv() {
+  $('#csvclear').hidden = !rows;
+  $('#csvinfo').textContent = rows
+    ? `${rows.length} baris. Kolom: ${Object.keys(rows[0]).map((k) => `{{${k}}}`).join(', ')}`
+    : 'Satu label per baris. Dari Excel: Save As → CSV UTF-8.';
+}
+$('#csv').onclick = () => $('#csvfile').click();
+$('#csvfile').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const text = await f.text();
+  e.target.value = '';
+  try {
+    const parsed = parseCsv(text);
+    if (!parsed.length) throw new Error('CSV harus punya baris judul dan minimal satu baris data.');
+    rows = parsed; staleZpl(); renderCsv(); render();
+    toast(`${rows.length} baris data dimuat.`);
+  } catch (err) { toast(err.message, true); }
+};
+$('#csvclear').onclick = () => { rows = null; staleZpl(); renderCsv(); render(); };
+$('#serial').oninput = () => { label.serial = $('#serial').value.trim(); save(); renderCanvas(); };
+
+function syncInputs() {
+  $('#lw').value = label.w; $('#lh').value = label.h; $('#serial').value = label.serial || '';
+}
+
+// Pengaturan printer diingat, supaya DPI tidak diam-diam kembali ke 203.
+const PRINTER = 'akbarzpl.printer';
+const saved = JSON.parse(localStorage.getItem(PRINTER) || '{}');
+for (const id of ['dpi', 'dark', 'fscale']) if (saved[id]) $('#' + id).value = saved[id];
+for (const id of ['dpi', 'dark', 'fscale', 'copies'])
+  $('#' + id).addEventListener('input', () => {
+    localStorage.setItem(PRINTER, JSON.stringify(
+      { dpi: $('#dpi').value, dark: $('#dark').value, fscale: $('#fscale').value }));
+    staleZpl(); renderCanvas();
+  });
 $('#lw').oninput = () => { label.w = +$('#lw').value || 1; save(); render(); };
 $('#lh').oninput = () => { label.h = +$('#lh').value || 1; save(); render(); };
 $('#zoom').oninput = render;
@@ -466,36 +639,86 @@ $('#file').onchange = async (e) => {
   // ~SD / komentar sebelum ^XA), baca sebagai ZPL.
   let parsed = null;
   try { parsed = JSON.parse(text); }
-  catch { if (/\^XA/.test(text)) parsed = fromZpl(text, { dpi: +$('#dpi').value }); }
+  catch { if (/\^XA/.test(text)) parsed = fromZpl(text, { dpi: dpi(), modules }); }
   if (!parsed || !Array.isArray(parsed.elements)) {
     toast('File tidak bisa dibaca sebagai template JSON maupun ZPL.', true);
     return;
   }
   if (parsed.darkness != null) $('#dark').value = parsed.darkness;
   if (parsed.copies != null) $('#copies').value = parsed.copies;
-  delete parsed.darkness; delete parsed.copies;
+  const warnings = parsed.warnings || [];
+  delete parsed.darkness; delete parsed.copies; delete parsed.warnings;
   label = parsed; selId = null; save();
-  $('#lw').value = label.w; $('#lh').value = label.h; render();
+  syncInputs(); render();
   toast(`Template dimuat — ${label.elements.length} objek.`);
+  if (warnings.length)
+    alert('Import tidak lengkap. Bagian ini TIDAK ikut terbaca:\n\n- ' + warnings.join('\n- ')
+      + '\n\nPeriksa label sebelum dicetak dan simpan file aslinya.');
 };
 $('#reset').onclick = () => {
   if (!confirm('Kosongkan label ini?')) return;
   label = DEFAULT(); selId = null; save();
-  $('#lw').value = label.w; $('#lh').value = label.h; render();
+  syncInputs(); render();
 };
 
 const zplOpts = () => ({
-  dpi: +$('#dpi').value,
+  dpi: dpi(),
+  modules, raster,
   copies: +$('#copies').value || 1,
   fontScale: +$('#fscale').value || 1,
   darkness: $('#dark').value === '' ? null : +$('#dark').value,
 });
-$('#genzpl').onclick = () => { $('#zpl').value = toZpl(label, zplOpts()); };
+// Isi textarea dipakai apa adanya kalau ada (boleh diedit manual); selain itu dibuat baru.
+function buildZpl(force) {
+  if (!force && $('#zpl').value.trim()) return $('#zpl').value;
+  try { job = toZplBatch(label, rows, zplOpts()); }
+  catch (e) { job = null; toast(e.message, true); return null; }
+  return ($('#zpl').value = job.zpl);
+}
+$('#genzpl').onclick = () => { if (buildZpl(true)) toast(`ZPL untuk ${job.total} label dibuat.`); };
 $('#dlzpl').onclick = () => {
-  const z = $('#zpl').value || toZpl(label, zplOpts());
-  $('#zpl').value = z;
+  const z = buildZpl();
+  if (!z) return;
   download('label.zpl', z, 'text/plain');
   toast('label.zpl diunduh');
+};
+
+// Kirim lewat aplikasi Zebra Browser Print di komputer ini (USB maupun jaringan).
+async function findPrinter() {
+  const bases = ['http://127.0.0.1:9100'];
+  if (location.protocol === 'https:') bases.unshift('https://127.0.0.1:9101');
+  for (const base of bases) {
+    let text;
+    try {
+      const res = await fetch(base + '/default?type=printer');
+      if (!res.ok) continue;
+      text = await res.text();
+    } catch { continue; }
+    if (!text.trim()) throw new Error('Browser Print aktif, tapi printer default belum dipilih.');
+    return { base, device: JSON.parse(text) };
+  }
+  throw new Error('Zebra Browser Print tidak terdeteksi. Pasang & jalankan aplikasinya, izinkan situs ini, atau pakai "Unduh .zpl".');
+}
+$('#send').onclick = async () => {
+  const z = buildZpl();
+  if (!z) return;
+  $('#send').disabled = true;
+  try {
+    const { base, device } = await findPrinter();
+    const total = job ? `${job.total} label` : 'ZPL manual';
+    if (!confirm(`Cetak ${total} ke ${device.name || 'printer default'}?`)) return;
+    const res = await fetch(base + '/write', { method: 'POST', body: JSON.stringify({ device, data: z }) });
+    if (!res.ok) throw new Error(`Printer menolak data (${res.status}).`);
+    let msg = `${total} dikirim ke printer.`;
+    // Majukan nomor awal supaya cetakan berikutnya tidak dobel.
+    if (job?.serials) {
+      label.serial = serialAt(label.serial || '1', job.serials);
+      syncInputs(); save(); renderCanvas();
+      msg += ` Nomor berikutnya: ${label.serial}`;
+    }
+    toast(msg);
+  } catch (e) { toast(e.message, true); }
+  finally { $('#send').disabled = false; }
 };
 $('#print').onclick = () => print();
 
@@ -507,6 +730,8 @@ function download(name, text, type) {
   URL.revokeObjectURL(a.href);
 }
 
+syncInputs();
+renderCsv();
 render();
 </script>
 </body>
