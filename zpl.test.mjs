@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { toZpl, fromZpl, MM } from './zpl.js';
+import { toZpl, fromZpl, MM, module2d, toGf, parseCsv, serialAt, toZplBatch } from './zpl.js';
 
 assert.equal(MM(25.4, 203), 203);
 assert.equal(MM(25.4, 300), 300);
@@ -69,5 +69,44 @@ assert.ok(Math.abs(bc.moduleWidth - 0.4) < 0.05); // ^BY3 @ 203dpi
 assert.ok(Math.abs(bc.y - 5) < 0.2); // ^FT anchors bottom: 120dots - 80dots height
 assert.equal(txt.text, 'Hello');
 assert.ok(Math.abs(txt.y - 2.5) < 0.2);
+
+// 2D module size follows the real symbol size and never overflows the box
+const qr = { type: 'qr', symbology: 'qrcode', x: 0, y: 0, w: 15, h: 15, text: 'x' };
+assert.equal(module2d(qr, { dpi: 203, modules: () => 21 }), 5);
+assert.equal(module2d(qr, { dpi: 203, modules: () => 57 }), 2);
+const opt57 = { dpi: 203, modules: () => 57 };
+const again = fromZpl(toZpl({ w: 50, h: 25, elements: [qr] }, opt57), opt57);
+assert.equal(module2d(again.elements[0], opt57), 2);
+
+// ^GF: 9 px wide -> 2 bytes per row, black = 1
+const px = (v) => [v, v, v, 255];
+assert.equal(toGf({ width: 9, height: 1, data: [0, 255, 0, 255, 255, 255, 255, 255, 0].flatMap(px) }),
+  '^GFA,2,2,2,A080');
+
+// import reports what it drops, and stays quiet for our own output
+assert.deepEqual(roundtrip.warnings, []);
+const lossy = fromZpl('^XA^PR4^LH10,0^FO1,1^GFA,1,1,1,FF^FS^FO1,1^FDplain^FS^XZ').warnings.join('|');
+for (const w of ['^PR', '^LH', '^GF', 'plain']) assert.ok(lossy.includes(w), w);
+assert.equal(fromZpl('^XA^FO1,1^BCN,80,Y,N,N^FD>:AB>51234^FS^XZ').elements[0].text, 'AB1234');
+assert.equal(fromZpl('^XA^FO1,1^A0N,30,0^FH^FDa_5Eb^FS^XZ').elements[0].text, 'a^b');
+
+// data the symbology rejects stops the job, 1D included
+assert.throws(() => toZplBatch(
+  { w: 50, h: 25, elements: [{ type: 'barcode', symbology: 'ean13', x: 0, y: 0, w: 40, h: 10, text: 'ABC' }] },
+  null, { modules: () => { throw new Error('bad digit'); } }), /Label ke-1: bad digit/);
+
+// CSV and serial numbers
+assert.deepEqual(parseCsv('\uFEFFsku;nama\r\n001;"Kopi; ""A"""\r\n\r\n002;Teh\r\n'),
+  [{ sku: '001', nama: 'Kopi; "A"' }, { sku: '002', nama: 'Teh' }]);
+assert.equal(serialAt('SN-0099', 1), 'SN-0100');
+assert.throws(() => serialAt('ABC', 1));
+const tpl = { w: 50, h: 25, serial: '009', elements: [{ type: 'text', x: 1, y: 1, text: '{{sku}} {{no}}' }] };
+const merged = toZplBatch(tpl, [{ sku: 'A^' }, { sku: 'B' }], { copies: 2 });
+assert.equal(merged.total, 4);
+assert.match(merged.zpl, /FDA\\5E 009\^FS\n\^PQ2[\s\S]*FDB 010\^FS/);
+assert.throws(() => toZplBatch(tpl, null), /sku/);
+const run = toZplBatch({ ...tpl, elements: [{ type: 'text', x: 1, y: 1, text: '{{no}}' }] }, null, { copies: 3 });
+assert.equal(run.zpl.match(/\^XA/g).length, 3);
+assert.doesNotMatch(run.zpl, /\^PQ/);
 
 console.log('ok\n---\n' + zpl);
