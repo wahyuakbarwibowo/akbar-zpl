@@ -17,7 +17,10 @@ sebagai ES module.
 
 ## Fitur
 
-- Objek: **teks**, **kotak**, **barcode 1D** (Code 128 / Code 39 / EAN-13), **QR / Data Matrix**
+- Objek: **teks**, **kotak**, **barcode 1D** (Code 128 / Code 39 / EAN-13), **QR / Data Matrix**, **gambar/logo**
+- Data dari CSV: tulis `{{nama kolom}}` di teks/barcode, satu label per baris
+- Nomor seri: tulis `{{no}}`, atur nomor awal (mis. `SN-0001`)
+- Cetak langsung lewat Zebra Browser Print
 - Drag untuk pindah, handle sudut untuk resize, arrow-key untuk nudge 0.1 mm (`Shift` = 1 mm)
 - Panel properti: posisi, ukuran, rotasi, tinggi huruf, simbologi, lebar modul, HRI text
 - Ukuran label bebas (mm), zoom
@@ -50,6 +53,7 @@ printer melakukannya via perintah nativenya:
 | QR Code | `^BQ` |
 | Data Matrix | `^BX` |
 | Kotak | `^GB` |
+| Gambar | `^GFA` (hitam-putih, ambang bisa diatur) |
 
 Karakter kontrol `^ ~ \` di dalam data di-escape jadi hex lewat `^FH\`.
 `^CI28` mengaktifkan UTF-8. Copies pakai `^PQ`, darkness pakai `~SD`.
@@ -65,14 +69,18 @@ Field **Kalibrasi teks** (default `1.0`) mengalikan tinggi font di output ZPL
 
 ## Kirim ke printer
 
-Belum ada. Unduh `.zpl` lalu kirim sendiri, misalnya:
+**Cetak ke Zebra** butuh aplikasi [Zebra Browser Print](https://www.zebra.com/us/en/support-downloads/software/printer-software/browser-print.html)
+berjalan di komputer yang sama, dengan printer default sudah dipilih. Saat
+pertama kali, izinkan situs ini di Browser Print dan di browser. Nomor seri
+awal maju otomatis setelah data terkirim; kalau memakai file unduhan, majukan
+sendiri.
+
+Alternatif tanpa Browser Print, unduh `.zpl` lalu:
 
 ```bash
 nc printer.local 9100 < label.zpl        # raw TCP, port 9100
 lpr -P zebra -o raw label.zpl            # via CUPS raw queue
 ```
-
-Kirim langsung dari browser butuh backend (browser tidak bisa buka TCP socket).
 
 ## Test
 
@@ -85,5 +93,6 @@ dihasilkan tiap jenis objek.
 
 ## Belum ada
 
-Data merge CSV/database, kirim langsung ke printer, multi-template
-library, auth/audit trail. Semuanya di atas fondasi ini, bukan refactor.
+Baca `.xlsx` langsung (simpan sebagai CSV dulu), koneksi database, font
+custom, teks multi-baris, PDF417/UPC/ITF/GS1-128, multi-template library,
+auth/audit trail. Teks **Tebal** hanya tampil di preview/PDF, tidak di ZPL.
